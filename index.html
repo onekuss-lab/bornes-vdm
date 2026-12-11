@@ -75,7 +75,7 @@ const firebaseConfig = {
 
 window.addEventListener("error",function(e){var n=document.getElementById("note");if(n){n.className="note err";n.textContent="Erreur : "+e.message;}});
 /* ===== LISTE DES PRÉNOMS : modifiez simplement cette liste ===== */
-const PRENOMS = ["Isabelle DEVEY", "Johann AOUSTIN", "Laetitia CAMPELLO","Marine PLUMEJEAUD", "Badge test", "Amandine BUSSO", "Olivier CLAIR", "Christophe BERRALDIN", "Jessica MAILLE", "Laurent MARS", "Olivier DUPENNE", "Gilles GAVAUDAN", "Benedicte FOURMEAUX", "Marc CHARTIER", "Romain BLANQUE", "Albert OLOCAN"];
+const PRENOMS = ["Isabelle DEVEY", "Johann AOUSTIN", "Laetitia CAMPELLO", "Marine PLUMEJEAUD", "Badge test", "Amandine BUSSO", "Olivier CLAIR", "Christophe BERRALDIN", "Jessica MAILLE", "Laurent MARS", "Olivier DUPENNE", "Gilles GAVAUDAN", "Benedicte FOURMEAUX", "Marc CHARTIER", "Romain BLANQUE", "Albert OLOCAN"];
 /* ================================================================ */
 const BORNES = [
   { id: "b1", label: "Borne 1" }, { id: "b2", label: "Borne 2" }, { id: "b3", label: "Borne 3" }, { id: "b4", label: "Borne 4" },
@@ -220,8 +220,22 @@ function applyDoc(id, v) {
   if (loaded && was === "occupee" && n.status === "libre" && n.next && n.next === watcher()) notify(id);
 }
 function fromDoc(v) { return { status: v.status || "libre", until: v.until || "", ts: v.ts || 0, name: v.name || "", next: v.next || "" }; }
+/* Libération auto : 10 min après l'heure de fin estimée, la borne repasse à "Libre" */
+const MARGE_MIN = 10;
+function checkExpired() {
+  const now = Date.now();
+  for (const id in state) {
+    const d = state[id];
+    if (d.status !== "occupee" || !d.until) continue;
+    const p = d.until.split(":"); if (p.length !== 2) continue;
+    const ref = d.ts || now, fin = new Date(ref);
+    fin.setHours(+p[0], +p[1], 0, 0);
+    if (fin.getTime() + MARGE_MIN * 60000 < ref) fin.setDate(fin.getDate() + 1); /* heure de fin le lendemain (après minuit) */
+    if (now >= fin.getTime() + MARGE_MIN * 60000) upd(id, { status: "libre", name: "", until: "" });
+  }
+}
 render();
-setInterval(render, 60000);
+setInterval(function () { checkExpired(); render(); }, 30000);
 async function save(id, data) {
   state[id] = data; render();
   if (!col) return;
@@ -234,7 +248,7 @@ try {
   col = collection(db, "bornes");
   shared = true;
   onSnapshot(col, function (snap) {
-    snap.forEach(function (d) { applyDoc(d.id, d.data()); }); loaded = true;
+    snap.forEach(function (d) { applyDoc(d.id, d.data()); }); loaded = true; checkExpired();
     errMsg = ""; render();
   }, function (e) { console.error(e); shared = false; errMsg = "Connexion à Firebase impossible (vérifiez la configuration et les règles)."; render(); });
   render();
